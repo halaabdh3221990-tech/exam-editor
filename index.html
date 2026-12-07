@@ -1352,8 +1352,7 @@ async function PublishSavedExam(id) {
             body.start_at = startRaw.trim();
         }
 
-        let examId = rec.serverExamId || rec.serverExamId;
-
+        let examId = rec.serverExamId || null;
         // إنشاء اختبار جديد أو تحديث اختبار سابق
         if (examId) {
             await serverRequest(
