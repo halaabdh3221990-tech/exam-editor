@@ -1278,7 +1278,8 @@ async function connectServer(){const status=document.getElementById('serverConne
 async function serverTeacherAuth(mode){const status=document.getElementById('serverConnectionStatus');try{if(!serverBase())saveServerSettings();if(!serverBase())return;const username=(document.getElementById('serverTeacherUsername')?.value||'').trim();const password=document.getElementById('serverTeacherPassword')?.value||'';if(username.length<2||password.length<8){throw new Error('أدخل اسم مستخدم وكلمة مرور من 8 أحرف على الأقل.');}status.textContent=mode==='register'?'جارٍ إنشاء حساب المعلم...':'جارٍ تسجيل الدخول...';const r=await fetch(serverBase()+(mode==='register'?'/api/v1/auth/register':'/api/v1/auth/login'),{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({username,password})});let d={};try{d=await r.json()}catch(e){}if(!r.ok)throw new Error(d.error||('HTTP '+r.status));const authToken=d.access_token||d.token;if(!authToken)throw new Error('لم يستلم التطبيق رمز الدخول من الخادم.');localStorage.setItem(SERVER_TOKEN_KEY,authToken);status.textContent='تم '+(mode==='register'?'إنشاء':'تسجيل دخول')+' حساب المعلم على الخادم بنجاح. استخدم الحساب نفسه على أجهزتك الأخرى.';document.getElementById('serverTeacherPassword').value='';}catch(e){status.textContent='تعذر إكمال العملية: '+e.message;}}
 function questionsFromSavedExam(rec){const data=rec.data||{},pages=Array.isArray(data.pages)&&data.pages.length?data.pages:[data.p1,data.p2].filter(Boolean);const parser=new DOMParser(),out=[];pages.forEach((html)=>{const doc=parser.parseFromString('<div>'+html+'</div>','text/html');doc.querySelectorAll('.qbox').forEach((box)=>{const title=box.querySelector('.qtitle');const marks=(box.querySelector('.marks')?.textContent||'').trim();const lines=[...box.querySelectorAll('.qline .txt')].map(x=>x.textContent.replace(/\s+/g,' ').trim()).filter(Boolean);let text=(title?.textContent||'').replace(/^\s*س\s*\d+\s*[ـ-]?\s*/,'').replace(/\s+/g,' ').trim();text=text||'السؤال';out.push({id:'q'+(out.length+1),text,marks,lines});});});return out;}
 
-async function PublishSavedExam(id) {
+
+        async function PublishSavedExam(id) {
     const all = getExams();
     const rec = all.find(x => x.id === id);
 
@@ -1290,10 +1291,9 @@ async function PublishSavedExam(id) {
     try {
         if (!serverBase()) {
             const url = prompt(
-                'أدخل عنوان الخادم باستخدام HTTPS:',
+                'أدخلي عنوان الخادم:',
                 'https://exam-editor-server.onrender.com'
             );
-
             if (url === null) return;
 
             document.getElementById('serverApiBase').value = url.trim();
@@ -1306,7 +1306,7 @@ async function PublishSavedExam(id) {
         }
 
         const durationRaw = prompt(
-            'مدة الاختبار بالدقائق (اتركيه فارغاً بلا مدة):',
+            'مدة الاختبار بالدقائق:',
             '30'
         );
 
@@ -1325,7 +1325,7 @@ async function PublishSavedExam(id) {
         }
 
         const startRaw = prompt(
-            'وقت بدء الاختبار بصيغة ISO 8601، أو اتركيه فارغاً للبدء فوراً:',
+            'وقت البدء بصيغة ISO 8601، أو اتركيه فارغاً للبدء فوراً:',
             ''
         );
 
@@ -1334,18 +1334,20 @@ async function PublishSavedExam(id) {
         const questions = questionsFromSavedExam(rec);
 
         if (!questions.length) {
-            alert('لم يتم العثور على أسئلة الاختبار. افتحي الاختبار وتأكدي من حفظ الأسئلة.');
+            alert('لم يتم العثور على أسئلة الاختبار. تأكدي من حفظ الأسئلة.');
             return;
         }
 
         const data = rec.data || {};
 
         const body = {
-            title: rec.name || rec.الاسم || 'اختبار بدون اسم',
-            subject: data.subject || data.موضوع || '',
-            class_name: data.class || data.الصف || '',
-            payload: { questions: questions },
-            duration_minutes: duration
+            title: rec.name || 'اختبار بدون اسم',
+            duration: duration || 30,
+            payload: {
+                questions: questions,
+                subject: data.subject || '',
+                class_name: data.grade || ''
+            }
         };
 
         if (startRaw.trim()) {
@@ -1353,32 +1355,25 @@ async function PublishSavedExam(id) {
         }
 
         let examId = rec.serverExamId || null;
-        // إنشاء اختبار جديد أو تحديث اختبار سابق
-        if (examId) {
-            await serverRequest(
-                '/api/v1/exams/' + examId,
-                {
-                    method: 'PUT',
-                    body: JSON.stringify(body)
-                }
-            );
-        } else {
-            const created = await serverRequest(
-                '/api/v1/exams',
-                {
-                    method: 'POST',
-                    body: JSON.stringify(body)
-                }
-            );
 
-            if (!created.exam || !created.exam.id) {
+        if (examId) {
+            await serverRequest('/api/v1/exams/' + examId, {
+                method: 'PUT',
+                body: JSON.stringify(body)
+            });
+        } else {
+            const created = await serverRequest('/api/v1/exams', {
+                method: 'POST',
+                body: JSON.stringify(body)
+            });
+
+            if (!created || !created.exam || !created.exam.id) {
                 throw new Error('لم يُرجع الخادم رقم الاختبار.');
             }
 
             examId = created.exam.id;
         }
 
-        // نشر الاختبار
         const published = await serverRequest(
             '/api/v1/exams/' + examId + '/publish',
             {
@@ -1387,11 +1382,10 @@ async function PublishSavedExam(id) {
             }
         );
 
-        if (!published.student_url) {
+        if (!published || !published.student_url) {
             throw new Error('لم يُرجع الخادم رابط الطالب.');
         }
 
-        // حفظ بيانات الاختبار والرابط
         rec.serverExamId = examId;
         rec.studentUrl = published.student_url;
         rec.serverPublishedAt = Date.now();
@@ -1409,13 +1403,14 @@ async function PublishSavedExam(id) {
         renderExamList();
 
         alert(
-            'تم نشر الاختبار إلكترونياً بنجاح.\nرابط الطالب:\n' +
+            'تم نشر الاختبار الإلكتروني بنجاح.\nرابط الطالب:\n' +
             rec.studentUrl
         );
 
     } catch (e) {
         alert('تعذر نشر الاختبار:\n' + e.message);
     }
+}
 }
 function copyStudentLink(url){if(!url)return;if(navigator.clipboard?.writeText)navigator.clipboard.writeText(url).then(()=>alert('تم نسخ رابط الاختبار.')).catch(()=>prompt('انسخ الرابط:',url));else prompt('انسخ الرابط:',url);}
 let currentSubmissionRows=[];
